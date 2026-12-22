@@ -27,7 +27,8 @@ _SEVERITY_RANK = {"INFO": 1, "WARNING": 2, "CRITICAL": 3}
 class DriftConfig:
     numerical_method: str = "ks"          # "ks" | "wasserstein" | "psi"
     categorical_method: str = "chi2"      # "chi2" | "psi"
-    drift_threshold: float = 0.05
+    drift_threshold: float = 0.05         # false-alarm rate per window, not per feature
+    multiple_testing: str = "holm"        # "holm" | "none"
     window_size: int = 500
     concept_drift_method: str = "ddm"     # "ddm" | "adwin" | "page_hinkley"
     correlation_change_threshold: float = 0.3
@@ -121,6 +122,7 @@ class Monitor:
                     numerical_method=self.config.numerical_method,
                     categorical_method=self.config.categorical_method,
                     drift_threshold=self.config.drift_threshold,
+                    correction=self.config.multiple_testing,
                 )
                 report.correlation_drift = detect_correlation_drift(
                     self.reference_data[common_cols],
