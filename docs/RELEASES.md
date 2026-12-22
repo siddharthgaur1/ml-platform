@@ -81,7 +81,7 @@ between runs; the rollback columns did not across three.
 | Release | What it is | Outcome | Commit to decision | On new version | Failed for callers | Caught by |
 |---|---|---|---|---|---|---|
 | `good` | healthy retrain | promoted | 218 s | 31.7% | 0 of 6750 | - |
-| `reordered` | feature columns reversed: healthy pods, 95% flagged as fraud | rolled back | 80 s | 14.6% | 0 of 2550 | score-distribution |
+| `reordered` | feature columns reversed: healthy pods, but flags 95% as fraud offline | rolled back | 80 s | 14.6% | 0 of 2550 | score-distribution |
 | `truncated` | trained without one feature: every request errors | rolled back | 104 s | 3.3% | 92 of 1822 | error-rate |
 | `slow-config` | same model, batching config adds up to 400 ms | rolled back | 104 s | 14.8% | 0 of 3299 | slow-requests |
 

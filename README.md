@@ -70,7 +70,7 @@ two.
 traffic goes to the new version, and it is promoted or rolled back on errors, latency
 and score distribution. Tested on a real cluster in CI: a healthy retrain was promoted
 with 0 of 6,750 requests failing, and three bad versions were rolled back within 80 to
-104 s of the commit. One of those flagged 95% of transactions as fraud while returning
+104 s of the commit. One of those flags 95% of transactions as fraud (offline measurement) while returning
 200s from healthy pods. See [docs/RELEASES.md](docs/RELEASES.md), including what the
 gate cannot catch.
 
