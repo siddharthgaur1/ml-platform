@@ -13,7 +13,7 @@ image:
   # registry to pull from, so a pull attempt would fail.
   pullPolicy: Never
 
-# Bitnami chart service names, installed per deploy/helm/README.md.
+# Service names from deploy/gitops/deps.
 backends:
   redisUrl: redis://redis-master:6379/0
   postgresDsn: postgresql://fraud:fraud@postgres-postgresql:5432/fraud

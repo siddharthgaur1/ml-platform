@@ -59,7 +59,7 @@ two.
 
 | | |
 |---|---|
-| Tests | 123 passing (25 monitoring + 23 features + 70 fraud + 5 cross-subsystem) |
+| Tests | 134 passing, 1 skipped, across all three subsystems |
 | Subsystem boundaries crossed by one test | 3 |
 | Duplicate code eliminated by the merge | **~0 lines — see Limitations** |
 | Fraud model stage, before | 24.5 req/s, median 391 ms, p95 696 ms |
@@ -120,6 +120,8 @@ tests_fraud/       fraud service
 docs/absorbed/     the original READMEs, RUNBOOK and SECURITY of the merged repos
 loadtest/          locustfile + bench_model.py behind the numbers above
 deploy/helm/       Helm chart: Deployment, HPA, ServiceMonitor, PDB
+deploy/terraform/  local cluster, Argo CD, Argo Rollouts, Prometheus
+deploy/gitops/     what is deployed; a commit here is a release
 deploy/kind/       local 3-node kind cluster config and values
 deploy/fraud/      the docker-compose stack the fraud subsystem actually runs on
 deploy/features/   feature-store container assets
@@ -169,8 +171,8 @@ in absorbed code, mostly from the feature store, which had no ruff config and
 was never linted. They are ignored rather than fixed so CI reports regressions
 instead of sitting permanently red — not because they were dropped.
 
-**The drift detector has no multiple-comparison correction.** Each feature is
-tested independently at α=0.05, so with 11 features a clean run flags at least
-one about 4 times in 10. The end-to-end test asserts a shifted distribution
-drifts *more* than an unshifted one rather than asserting zero false positives,
-because the latter would pass or fail on the random seed.
+**Drift correction covers features, not time.** Testing 11 features at once flagged
+27% of clean windows; a Holm correction brings that to about 2%, and a 30% rise in
+amounts is still caught about 99% of the time (`scripts/drift_false_alarms.py`, 1000
+trials). The 5% limit is per window, so a monitor running every hour will still raise
+an occasional false alarm.

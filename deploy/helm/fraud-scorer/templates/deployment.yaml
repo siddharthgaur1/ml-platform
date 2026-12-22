@@ -93,6 +93,10 @@ spec:
           ports:
             - name: http
               containerPort: {{ .Values.service.port }}
+              # Explicit because the Rollout CRD, unlike Deployment, has no default for
+              # it. Without it Argo CD cannot diff the Rollout and quietly stops
+              # enforcing Git for the whole application.
+              protocol: TCP
           envFrom:
             - configMapRef:
                 name: {{ include "fraud-scorer.fullname" . }}

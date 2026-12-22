@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+### Added
+- GitOps releases with canary analysis (`docs/RELEASES.md`): Terraform for the
+  local platform, Argo CD, Argo Rollouts, and a gate that compares the new model's
+  score distribution with the current one's.
+- SLO burn-rate alerts with `promtool` unit tests.
+- `image.yml`: build, scan, publish to GHCR and sign.
+
+### Changed
+- Drift detection applies a Holm correction across features by default. Pass
+  `multiple_testing="none"` in `DriftConfig` for the old per-feature behaviour.
+
+### Fixed
+- `deploy/kind/up.sh` depended on Bitnami images that are no longer on Docker Hub.
+
 ### Performance
 - `9d71cec` — the fraud scorer's model call is micro-batched. Profiling the
   committed bundle found **84% of per-request model CPU in
