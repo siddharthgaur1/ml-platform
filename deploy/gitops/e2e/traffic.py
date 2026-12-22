@@ -33,6 +33,7 @@ def worker(offset: float) -> None:
         body = json.dumps({f: row[f] for f in FIELDS}).encode()
         req = urllib.request.Request(
             URL, body, {"Content-Type": "application/json", "X-API-Key": KEY, "Connection": "close"})
+        started = time.monotonic()
         try:
             with urllib.request.urlopen(req, timeout=10) as resp:
                 outcome = str(resp.status)
@@ -42,10 +43,12 @@ def worker(offset: float) -> None:
             outcome = type(exc).__name__
         with lock:
             counts[outcome] = counts.get(outcome, 0) + 1
+            if time.monotonic() - started > 0.25:
+                counts["slow"] = counts.get("slow", 0) + 1
 
 
 for i in range(WORKERS):
     threading.Thread(target=worker, args=(i / RPS,), daemon=True).start()
 while True:
-    time.sleep(30)
+    time.sleep(5)
     print(json.dumps(counts), flush=True)

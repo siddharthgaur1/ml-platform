@@ -34,8 +34,8 @@ RELEASES = [
     ("good", {"tag: v1": "tag: good"}, "promoted"),
     ("reordered", {"tag: good": "tag: reordered"}, "rolled back"),
     ("truncated", {"tag: good": "tag: truncated"}, "rolled back"),
-    # Same image, wrong config: a CPU limit far below what the scorer needs.
-    ("cpu-starved", {'limits: {cpu: "1"': "limits: {cpu: 200m"}, "rolled back"),
+    # Same image, wrong config: every request waits 400 ms for a batch to fill.
+    ("slow-config", {"rateLimitPerMin: 24000": "rateLimitPerMin: 24000\n  modelBatchWaitMs: 400"}, "rolled back"),
 ]
 
 
@@ -165,6 +165,7 @@ def release(work: Path, name: str, edits: dict[str, str], expected: str) -> dict
         text = text.replace(old, new)
     values.write_text(text)
     before = rollout()["status"]["currentPodHash"]
+    seen = client_totals()
     sh("git", "commit", "-qam", f"release {name}", cwd=work)
     push(work)
     pushed = time.monotonic()
@@ -193,6 +194,7 @@ def release(work: Path, name: str, edits: dict[str, str], expected: str) -> dict
         "release": name, "expected": expected, "outcome": outcome,
         "seconds_from_commit": seconds,
         "share_of_requests_on_new_version": round(served / total, 3) if total else None,
+        "client_view": {k: v - seen.get(k, 0) for k, v in client_totals().items() if v > seen.get(k, 0)},
         "failed_checks": failed_checks(canary),
         "message": rollout()["status"].get("message", ""),
     }
@@ -206,6 +208,12 @@ def release(work: Path, name: str, edits: dict[str, str], expected: str) -> dict
              lambda: (s := rollout()["status"]).get("phase") == "Healthy" and s["currentPodHash"] == before, 180)
         say(f"{name}: reverted in Git, healthy again")
     return result
+
+
+def client_totals() -> dict[str, int]:
+    """What callers saw, which includes failures the server never recorded."""
+    line = kubectl("-n", "fraud", "logs", "traffic", "--tail=1").strip()
+    return json.loads(line) if line else {}
 
 
 def self_heals() -> bool:
@@ -245,7 +253,6 @@ def main() -> int:
             time.sleep(WARMUP_S)
             for args in RELEASES:
                 results.append(release(work, *args))
-            say("traffic client totals: " + kubectl("-n", "fraud", "logs", "traffic", "--tail=1").strip())
         except Exception as exc:
             say(f"FAILED: {exc}")
             diagnose()
@@ -255,12 +262,14 @@ def main() -> int:
             if forward:
                 forward.terminate()
 
-    print("\n| release | expected | outcome | commit to decision | requests on new version | failed checks |")
-    print("|---|---|---|---|---|---|")
+    print("\n| release | expected | outcome | commit to decision | requests on new version | requests that failed for callers | failed checks |")
+    print("|---|---|---|---|---|---|---|")
     for r in results:
+        ok = r["client_view"].get("200", 0)
+        lost = sum(n for k, n in r["client_view"].items() if k not in ("200", "slow"))
         checks = ", ".join(c["check"] for c in r["failed_checks"]) or "-"
         print(f"| {r['release']} | {r['expected']} | {r['outcome']} | {r['seconds_from_commit']} s "
-              f"| {r['share_of_requests_on_new_version']:.1%} | {checks} |")
+              f"| {r['share_of_requests_on_new_version']:.1%} | {lost} of {ok + lost} | {checks} |")
     return int(any(r["outcome"] != r["expected"] for r in results))
 
 
