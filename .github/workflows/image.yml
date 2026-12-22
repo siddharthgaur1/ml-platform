@@ -36,7 +36,12 @@ jobs:
           pip install -q -e ".[fraud]"
           python -m ml_platform.fraud.training.generate_data --out build/transactions.csv
           python -m ml_platform.fraud.training.train --data build/transactions.csv --out deploy/fraud/models/model.joblib
-      - run: docker build -f deploy/fraud/Dockerfile --target runtime-with-model -t "$IMAGE:$GITHUB_SHA" .
+      # The source label is what links the GHCR package to this repository.
+      - name: Build
+        run: |
+          docker build -f deploy/fraud/Dockerfile --target runtime-with-model -t "$IMAGE:$GITHUB_SHA" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" .
       # Pinned by digest, because a scanner runs with access to the Docker socket.
       # Only fixable CRITICALs block: failing on what nobody can fix yet teaches
       # people to ignore the scan.
