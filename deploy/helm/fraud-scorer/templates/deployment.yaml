@@ -113,6 +113,14 @@ spec:
             {{- end }}
           resources: {{- toYaml .Values.resources | nindent 12 }}
           securityContext: {{- toYaml .Values.securityContext | nindent 12 }}
+          # On shutdown the pod gets SIGTERM and is removed from the Service at the
+          # same moment, but nodes take a second or two to hear about the removal.
+          # uvicorn stops listening at once, so requests sent in that gap were
+          # refused: 30 of 6,957 during a healthy release. Keep serving meanwhile.
+          lifecycle:
+            preStop:
+              exec:
+                command: [sleep, "5"]
           startupProbe:
             httpGet:
               path: {{ .Values.probes.startup.path }}
