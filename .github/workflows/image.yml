@@ -1,0 +1,68 @@
+# Build, scan, publish and sign the scorer image.
+name: Image
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [master, "claude/**"]
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: image-${{ github.ref }}
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}/fraud-scorer
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+      id-token: write # keyless signing: cosign proves "this workflow, this repo"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Train the model that ships in the image
+        run: |
+          pip install -q -e ".[fraud]"
+          python -m ml_platform.fraud.training.generate_data --out build/transactions.csv
+          python -m ml_platform.fraud.training.train --data build/transactions.csv --out deploy/fraud/models/model.joblib
+      - run: docker build -f deploy/fraud/Dockerfile --target runtime-with-model -t "$IMAGE:$GITHUB_SHA" .
+      # Pinned by digest, because a scanner runs with access to the Docker socket.
+      # Only fixable CRITICALs block: failing on what nobody can fix yet teaches
+      # people to ignore the scan.
+      - name: Scan
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+            aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
+            image --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 "$IMAGE:$GITHUB_SHA"
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: push
+        name: Push
+        run: |
+          docker push "$IMAGE:$GITHUB_SHA"
+          echo "ref=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$GITHUB_SHA")" >> "$GITHUB_OUTPUT"
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      # The digest, never the tag: a tag can be moved after it is signed.
+      - name: Sign, then verify as a consumer would
+        env:
+          REF: ${{ steps.push.outputs.ref }}
+        run: |
+          cosign sign --yes "$REF"
+          cosign verify "$REF" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            --certificate-identity-regexp "^https://github.com/$GITHUB_REPOSITORY/\.github/workflows/image\.yml@" > /dev/null
+          echo "signed $REF"

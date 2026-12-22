@@ -35,18 +35,14 @@ docker build -f deploy/fraud/Dockerfile --target runtime-with-model -t "$IMAGE" 
 kind load docker-image "$IMAGE" --name "$CLUSTER"
 
 step "3/7 helm repos"
-helm repo add bitnami https://charts.bitnami.com/bitnami >/dev/null 2>&1 || true
 helm repo add metrics-server https://kubernetes-sigs.github.io/metrics-server/ >/dev/null 2>&1 || true
 helm repo add prometheus-community https://prometheus-community.github.io/helm-charts >/dev/null 2>&1 || true
 helm repo update >/dev/null
 
 step "4/7 redis + postgres"
-helm upgrade --install redis bitnami/redis \
-  --set auth.enabled=false --set architecture=standalone \
-  --set master.resources.requests.cpu=100m --wait --timeout 5m
-helm upgrade --install postgres bitnami/postgresql \
-  --set auth.username=fraud --set auth.password=fraud --set auth.database=fraud \
-  --set primary.resources.requests.cpu=100m --wait --timeout 5m
+# The same manifests Argo CD applies; includes the scored_transactions schema.
+kubectl apply -f deploy/gitops/deps
+kubectl rollout status deploy/redis deploy/postgres --timeout=5m
 
 step "5/7 metrics-server (without it the HPA reports <unknown> CPU forever)"
 # --kubelet-insecure-tls: kind's kubelet serving certs are self-signed, so the
@@ -74,12 +70,6 @@ EXTRA=()
 [ -n "$SKIP_MONITORING" ] && EXTRA+=(--set metrics.serviceMonitor.enabled=false)
 helm upgrade --install "$RELEASE" deploy/helm/fraud-scorer \
   -f deploy/kind/values-local.yaml "${EXTRA[@]}" --wait --timeout 5m
-
-step "schema"
-# docker-compose applies init.sql through the Postgres entrypoint; the Bitnami
-# chart does not, so scoring would work while every write failed.
-kubectl exec -i postgres-postgresql-0 -- \
-  env PGPASSWORD=fraud psql -U fraud -d fraud < src/ml_platform/fraud/db/init.sql
 
 step "status"
 kubectl get pods -o wide

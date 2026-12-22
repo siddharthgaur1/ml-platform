@@ -1,0 +1,73 @@
+# promtool test rules tests/slo-rules.test.yaml
+rule_files: [../deploy/helm/fraud-scorer/files/slo-rules.yaml]
+evaluation_interval: 1m
+tests:
+  - name: healthy traffic is silent
+    interval: 1m
+    input_series:
+      - {series: 'fraud_score_requests_total{source="http",outcome="ok"}', values: '0+1000x400'}
+      - {series: 'fraud_score_requests_total{source="http",outcome="error"}', values: '0+2x400'}
+      - {series: 'fraud_score_latency_seconds_bucket{source="http",le="0.25"}', values: '0+990x400'}
+      - {series: 'fraud_score_latency_seconds_count{source="http"}', values: '0+1000x400'}
+    alert_rule_test:
+      - {eval_time: 6h, alertname: FraudScorerErrorBudgetFastBurn, exp_alerts: []}
+      - {eval_time: 6h, alertname: FraudScorerErrorBudgetSlowBurn, exp_alerts: []}
+      - {eval_time: 6h, alertname: FraudScorerSlow, exp_alerts: []}
+      - {eval_time: 6h, alertname: FraudScorerNoTraffic, exp_alerts: []}
+
+  - name: 10% errors page, then clear soon after the errors stop
+    interval: 1m
+    input_series:
+      - {series: 'fraud_score_requests_total{source="http",outcome="ok"}', values: '0+900x90 82000+1000x60'}
+      - {series: 'fraud_score_requests_total{source="http",outcome="error"}', values: '0+100x90 9000+0x60'}
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: FraudScorerErrorBudgetFastBurn
+        exp_alerts:
+          - exp_labels: {severity: page}
+            exp_annotations:
+              summary: Scoring errors are spending 2% of the monthly budget per hour
+              runbook: docs/RELEASES.md#when-an-alert-fires
+      # The 1h window is still above threshold here; the 5m one clears it.
+      - {eval_time: 100m, alertname: FraudScorerErrorBudgetFastBurn, exp_alerts: []}
+
+  - name: 4% errors open a ticket without paging
+    interval: 1m
+    input_series:
+      - {series: 'fraud_score_requests_total{source="http",outcome="ok"}', values: '0+960x400'}
+      - {series: 'fraud_score_requests_total{source="http",outcome="error"}', values: '0+40x400'}
+    alert_rule_test:
+      - {eval_time: 6h, alertname: FraudScorerErrorBudgetFastBurn, exp_alerts: []}
+      - eval_time: 6h
+        alertname: FraudScorerErrorBudgetSlowBurn
+        exp_alerts:
+          - exp_labels: {severity: ticket}
+            exp_annotations:
+              summary: Scoring errors are spending 5% of the monthly budget per six hours
+              runbook: docs/RELEASES.md#when-an-alert-fires
+
+  - name: 40% slow requests page
+    interval: 1m
+    input_series:
+      - {series: 'fraud_score_latency_seconds_bucket{source="http",le="0.25"}', values: '0+600x90'}
+      - {series: 'fraud_score_latency_seconds_count{source="http"}', values: '0+1000x90'}
+    alert_rule_test:
+      - eval_time: 80m
+        alertname: FraudScorerSlow
+        exp_alerts:
+          - exp_labels: {severity: page}
+            exp_annotations:
+              summary: More than 30% of scoring requests take over 250 ms
+              runbook: docs/RELEASES.md#when-an-alert-fires
+
+  - name: a service that vanished pages, though every ratio is NaN
+    interval: 1m
+    input_series: []
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: FraudScorerNoTraffic
+        exp_alerts:
+          - exp_labels: {severity: page}
+            exp_annotations:
+              summary: No scoring requests or no metrics for 10 minutes
+              runbook: docs/RELEASES.md#when-an-alert-fires

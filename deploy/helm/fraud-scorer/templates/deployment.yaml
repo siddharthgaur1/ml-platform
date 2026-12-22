@@ -1,6 +1,11 @@
 {{- include "fraud-scorer.validateAuth" . }}
+{{- if .Values.canary.enabled }}
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+{{- else }}
 apiVersion: apps/v1
 kind: Deployment
+{{- end }}
 metadata:
   name: {{ include "fraud-scorer.fullname" . }}
   labels: {{- include "fraud-scorer.labels" . | nindent 4 }}
@@ -10,6 +15,31 @@ spec:
   {{- end }}
   selector:
     matchLabels: {{- include "fraud-scorer.selectorLabels" . | nindent 6 }}
+  {{- if .Values.canary.enabled }}
+  # A canary that never becomes ready counts as failed. Without this it sits at
+  # step one forever and the release looks "in progress" rather than broken.
+  progressDeadlineSeconds: {{ .Values.canary.progressDeadlineSeconds }}
+  progressDeadlineAbort: true
+  strategy:
+    canary:
+      maxSurge: 1
+      maxUnavailable: 0
+      steps:
+        # No service mesh, so weight is a ratio of pods: 25% needs >= 4 replicas.
+        - setWeight: 25
+        - analysis:
+            templates:
+              - templateName: {{ include "fraud-scorer.fullname" . }}-canary
+            args:
+              - name: canary-hash
+                valueFrom:
+                  podTemplateHashValue: Latest
+              - name: stable-hash
+                valueFrom:
+                  podTemplateHashValue: Stable
+        - setWeight: 50
+        - pause: {duration: {{ .Values.canary.finalPause }}}
+  {{- else }}
   strategy:
     type: RollingUpdate
     rollingUpdate:
@@ -17,6 +47,7 @@ spec:
       # desired count keeps capacity flat through a rollout.
       maxSurge: 1
       maxUnavailable: 0
+  {{- end }}
   template:
     metadata:
       labels: {{- include "fraud-scorer.selectorLabels" . | nindent 8 }}

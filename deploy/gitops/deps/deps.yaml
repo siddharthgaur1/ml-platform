@@ -1,0 +1,74 @@
+# Redis and Postgres for local clusters. Single replica, no persistence, and a
+# throwaway password: use managed services for anything real.
+#
+# Plain manifests on the official images rather than Bitnami charts, which this
+# repo used until Bitnami removed its versioned images from Docker Hub.
+apiVersion: v1
+kind: Service
+metadata: {name: redis-master}
+spec:
+  selector: {app: redis}
+  ports: [{port: 6379}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: redis}
+spec:
+  selector: {matchLabels: {app: redis}}
+  template:
+    metadata: {labels: {app: redis}}
+    spec:
+      containers:
+        - name: redis
+          image: redis:7-alpine
+          args: [--save, "", --appendonly, "no"]
+          readinessProbe: {exec: {command: [redis-cli, ping]}}
+          resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {memory: 256Mi}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: postgres-postgresql}
+spec:
+  selector: {app: postgres}
+  ports: [{port: 5432}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: postgres}
+spec:
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: postgres}}
+  template:
+    metadata: {labels: {app: postgres}}
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          env:
+            - {name: POSTGRES_USER, value: fraud}
+            - {name: POSTGRES_PASSWORD, value: fraud}
+            - {name: POSTGRES_DB, value: fraud}
+          readinessProbe: {exec: {command: [pg_isready, -U, fraud, -h, 127.0.0.1]}}
+          resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 512Mi}}
+          volumeMounts: [{name: schema, mountPath: /docker-entrypoint-initdb.d}]
+      volumes: [{name: schema, configMap: {name: fraud-schema}}]
+---
+# Copy of src/ml_platform/fraud/db/init.sql: Argo CD applies this directory and
+# cannot read a file outside it. tests_fraud/test_gitops.py fails if they differ.
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: fraud-schema}
+data:
+  init.sql: |
+    CREATE TABLE IF NOT EXISTS scored_transactions (
+        transaction_id  TEXT PRIMARY KEY,
+        user_id         TEXT NOT NULL,
+        amount          DOUBLE PRECISION NOT NULL,
+        merchant_category TEXT NOT NULL,
+        fraud_score     DOUBLE PRECISION NOT NULL,
+        is_fraud        BOOLEAN NOT NULL,
+        shap_explanation JSONB NOT NULL,
+        scored_at        TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_scored_transactions_scored_at ON scored_transactions (scored_at);

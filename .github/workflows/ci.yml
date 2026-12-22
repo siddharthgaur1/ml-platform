@@ -29,3 +29,19 @@ jobs:
       # limitations instead of being silently dropped from the config.
       - run: ruff check . --ignore E501,B905,B904,E741
       - run: pytest tests/ tests_features/ tests_fraud/ -q
+
+  # Chart, alert rules and Terraform, none of which pytest can see.
+  deploy-config:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Chart renders in both modes
+        run: |
+          helm lint deploy/helm/fraud-scorer --set auth.apiKeys=ci
+          helm template fraud deploy/helm/fraud-scorer --set auth.apiKeys=ci > /dev/null
+          helm template fraud deploy/helm/fraud-scorer -f deploy/gitops/values.yaml > /dev/null
+      - name: Alert rules fire when they should
+        run: |
+          docker run --rm -v "$PWD:/w" -w /w --entrypoint promtool prom/prometheus:v3.1.0 \
+            test rules tests/slo-rules.test.yaml
+      - run: docker run --rm -v "$PWD:/w" -w /w hashicorp/terraform:1.9 fmt -check -recursive deploy/terraform

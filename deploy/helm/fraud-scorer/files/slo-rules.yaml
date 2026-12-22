@@ -1,0 +1,67 @@
+# SLOs, over 30 days:
+#   availability  99.5% of scoring requests succeed
+#   latency       95% of successful requests finish within 250 ms
+#
+# Alerts fire on burn rate, how many times faster than "exactly on target" the
+# error budget is being spent, not on a raw error percentage. 14.4x spends 2% of
+# a 30-day budget in an hour, 6x spends 5% in six hours (Google SRE Workbook,
+# ch. 5). Each needs a long window (it is real) and a short one (it is still
+# happening), so an alert clears soon after the problem does.
+#
+# Unit tests: tests/slo-rules.test.yaml, run by `promtool test rules`.
+groups:
+  - name: fraud-scorer-slo
+    rules:
+      - record: fraud:error_ratio:rate5m
+        expr: |
+          (sum(rate(fraud_score_requests_total{outcome!="ok"}[5m])) or vector(0))
+          / sum(rate(fraud_score_requests_total[5m]))
+      - record: fraud:error_ratio:rate30m
+        expr: |
+          (sum(rate(fraud_score_requests_total{outcome!="ok"}[30m])) or vector(0))
+          / sum(rate(fraud_score_requests_total[30m]))
+      - record: fraud:error_ratio:rate1h
+        expr: |
+          (sum(rate(fraud_score_requests_total{outcome!="ok"}[1h])) or vector(0))
+          / sum(rate(fraud_score_requests_total[1h]))
+      - record: fraud:error_ratio:rate6h
+        expr: |
+          (sum(rate(fraud_score_requests_total{outcome!="ok"}[6h])) or vector(0))
+          / sum(rate(fraud_score_requests_total[6h]))
+      - record: fraud:slow_ratio:rate5m
+        expr: |
+          1 - sum(rate(fraud_score_latency_seconds_bucket{source="http",le="0.25"}[5m]))
+          / sum(rate(fraud_score_latency_seconds_count{source="http"}[5m]))
+      - record: fraud:slow_ratio:rate1h
+        expr: |
+          1 - sum(rate(fraud_score_latency_seconds_bucket{source="http",le="0.25"}[1h]))
+          / sum(rate(fraud_score_latency_seconds_count{source="http"}[1h]))
+
+      - alert: FraudScorerErrorBudgetFastBurn
+        expr: fraud:error_ratio:rate1h > 14.4 * 0.005 and fraud:error_ratio:rate5m > 14.4 * 0.005
+        labels: {severity: page}
+        annotations:
+          summary: Scoring errors are spending 2% of the monthly budget per hour
+          runbook: docs/RELEASES.md#when-an-alert-fires
+      - alert: FraudScorerErrorBudgetSlowBurn
+        expr: fraud:error_ratio:rate6h > 6 * 0.005 and fraud:error_ratio:rate30m > 6 * 0.005
+        labels: {severity: ticket}
+        annotations:
+          summary: Scoring errors are spending 5% of the monthly budget per six hours
+          runbook: docs/RELEASES.md#when-an-alert-fires
+      - alert: FraudScorerSlow
+        # A 5% budget cannot burn at 14.4x (that would be 72% slow), so this
+        # pages at 6x: 30% of requests over 250 ms.
+        expr: fraud:slow_ratio:rate1h > 6 * 0.05 and fraud:slow_ratio:rate5m > 6 * 0.05
+        labels: {severity: page}
+        annotations:
+          summary: More than 30% of scoring requests take over 250 ms
+          runbook: docs/RELEASES.md#when-an-alert-fires
+      - alert: FraudScorerNoTraffic
+        # The ratios above are NaN with no requests, and NaN never fires.
+        expr: sum(rate(fraud_score_requests_total[10m])) == 0 or absent(fraud_score_requests_total)
+        for: 10m
+        labels: {severity: page}
+        annotations:
+          summary: No scoring requests or no metrics for 10 minutes
+          runbook: docs/RELEASES.md#when-an-alert-fires

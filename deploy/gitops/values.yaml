@@ -1,0 +1,34 @@
+# What is running. Releasing is a commit that changes image.tag here; rolling back
+# is `git revert`. Nobody runs helm or kubectl against the cluster.
+image:
+  repository: ml-platform/fraud-scorer
+  tag: v1
+  pullPolicy: IfNotPresent
+
+canary:
+  enabled: true
+
+# Fixed at 4 so one canary pod is exactly 25% of traffic.
+autoscaling:
+  enabled: false
+replicaCount: 4
+
+resources:
+  requests: {cpu: 200m, memory: 512Mi}
+  limits: {cpu: "1", memory: 1Gi}
+
+scoring:
+  rateLimitPerMin: 24000
+
+auth:
+  # Created outside Git: a key committed here would be public.
+  existingSecret: fraud-api-keys
+
+metrics:
+  serviceMonitor:
+    enabled: true
+    interval: 5s
+    scrapeTimeout: 4s
+    labels: {release: monitoring}
+  sloRules:
+    enabled: true
