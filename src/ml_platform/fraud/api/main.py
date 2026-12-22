@@ -73,6 +73,7 @@ def score(req: ScoreRequest, key_id: str = Depends(require_api_key)) -> ScoreRes
 
     metrics.SCORE_LATENCY.labels(source="http").observe(latency_s)
     metrics.SCORE_REQUESTS.labels(source="http", outcome="ok").inc()
+    metrics.SCORE_VALUE.labels(source="http").observe(result["fraud_score"])
     if result["is_fraud"]:
         metrics.FRAUD_FLAGGED.labels(source="http").inc()
 
