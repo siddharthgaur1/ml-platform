@@ -11,7 +11,7 @@ on:
       - src/ml_platform/fraud/**
       - .github/workflows/release-e2e.yml
   push:
-    branches: [master, "claude/**"]
+    branches: [master]
     paths: *paths
 
 permissions:

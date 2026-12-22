@@ -78,7 +78,32 @@ between runs; the rollback columns did not across three.
 
 ## Measured on a cluster
 
-<!-- e2e -->
+| Release | What it is | Outcome | Commit to decision | On new version | Failed for callers | Caught by |
+|---|---|---|---|---|---|---|
+| `good` | healthy retrain | promoted | 218 s | 31.7% | 0 of 6750 | - |
+| `reordered` | feature columns reversed: healthy pods, 95% flagged as fraud | rolled back | 80 s | 14.6% | 0 of 2550 | score-distribution |
+| `truncated` | trained without one feature: every request errors | rolled back | 104 s | 3.3% | 92 of 1822 | error-rate |
+| `slow-config` | same model, batching config adds up to 400 ms | rolled back | 104 s | 14.8% | 0 of 3299 | slow-requests |
+
+One [GitHub Actions run](https://github.com/siddharthgaur1/ml-platform/actions/runs/51132883346),
+raw data in [`results/release-e2e.json`](results/release-e2e.json). Traffic was 30 synthetic
+requests a second, and one run per version is a demonstration, not a failure rate. The
+previous run reached the same four outcomes.
+
+Things the test got wrong or found on the way:
+
+- **Argo CD was silently enforcing nothing.** The Rollout omitted `protocol` on a port, so
+  Argo CD could not compare it with Git and stopped correcting the whole application. A
+  test that deletes something and waits for it to come back is what caught it.
+- **Healthy releases dropped requests.** 30 of 6,957 were refused, nearly the entire 0.5%
+  error budget, because pods stopped listening before traffic stopped arriving. A
+  five-second `preStop` fixed it. The server's own metrics never showed these.
+- **One "bad" release was not bad.** Cutting CPU to 200m was meant to fail and was
+  promoted. Measured separately, p95 latency there is 111 ms, so the gate was right and
+  the test was wrong. At 100m it does break: 90% of requests are slow for callers, though
+  the app reports 68%, because it starts its clock after the request has queued.
+- **Errors are undercounted too.** `truncated` failed 92 callers, and most were client
+  timeouts that the server's error counter does not include.
 
 ## Decisions
 

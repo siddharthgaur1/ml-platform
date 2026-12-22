@@ -66,6 +66,14 @@ two.
 | Fraud model stage, after | **222.6 req/s, median 51 ms, p95 71 ms** (8.8-9.2x over four runs, scores bitwise identical) |
 | Fraud service bottleneck | `IsolationForest.score_samples` on one row: 10.9 ms of 13.0 ms model CPU |
 
+**Releasing a model safely.** A release is a Git commit. Argo CD deploys it, 25% of
+traffic goes to the new version, and it is promoted or rolled back on errors, latency
+and score distribution. Tested on a real cluster in CI: a healthy retrain was promoted
+with 0 of 6,750 requests failing, and three bad versions were rolled back within 80 to
+104 s of the commit. One of those flagged 95% of transactions as fraud while returning
+200s from healthy pods. See [docs/RELEASES.md](docs/RELEASES.md), including what the
+gate cannot catch.
+
 Every number above is reproducible from this repo, on a laptop, not extrapolated.
 The model-stage figures come from `loadtest/bench_model.py` (`make bench-model`),
 which needs no running stack and asserts the two paths return identical scores

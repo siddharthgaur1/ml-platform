@@ -4,7 +4,7 @@ name: Image
 on:
   workflow_dispatch:
   push:
-    branches: [master, "claude/**"]
+    branches: [master]
     tags: ["v*"]
 
 permissions:
