@@ -4,7 +4,14 @@
 [![CI](https://github.com/siddharthgaur1/ml-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/siddharthgaur1/ml-platform/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-A feature store, a drift monitor, and a real-time fraud-scoring service that runs through both.
+A feature store, a drift monitor, and a real-time fraud-scoring service that runs through both,
+released by a pipeline that promotes good models and rolls back bad ones on its own.
+
+![Replay of four releases on Kubernetes: the healthy model is promoted, three broken ones are rolled back](docs/demo/demo.gif)
+
+<sub>Replay of a [recorded CI run](https://github.com/siddharthgaur1/ml-platform/actions/runs/51132883346) with its real timings, sped up 30x. [Video](docs/demo/demo.mp4) · [How it works](docs/RELEASES.md) · Regenerate with `node docs/demo/render.js`.</sub>
+
+And the drift monitor catching a shift in live data:
 
 ![Terminal output of the fraud drift demo: drift scores before and after an injected shift](docs/drift-demo.svg)
 
