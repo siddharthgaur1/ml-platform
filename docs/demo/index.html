@@ -1,0 +1,47 @@
+<!doctype html><meta charset="utf-8"><title>Release pipeline replay</title>
+<!-- Replays release-e2e run 51132883346. Durations, outcomes and failure counts are the
+     measured ones in ../results/release-e2e.json; "podsUp" is from that run's log. -->
+<style>
+*{box-sizing:border-box;margin:0}
+body{width:1280px;height:720px;background:#0d1117;color:#e6edf3;font:18px/1.4 Inter,system-ui,sans-serif;padding:48px 56px;font-variant-numeric:tabular-nums}
+h1{font-size:34px;font-weight:650;letter-spacing:-.02em}
+.sub{color:#8b949e;font-size:19px;margin-top:6px}
+.row{display:grid;grid-template-columns:270px 1fr 250px;gap:28px;align-items:center;height:114px;border-top:1px solid #21262d;opacity:.32}
+.row.on{opacity:1}
+.name{font-weight:600;font-size:20px}.what{color:#8b949e;font-size:15.5px}
+.track{position:relative;height:34px}
+.bar{position:absolute;left:0;top:0;height:34px;background:#58a6ff;border-radius:4px;width:0}
+.pre{position:absolute;left:0;top:0;height:34px;background:#30363d;border-radius:4px 0 0 4px;width:0}
+.sec{position:absolute;top:4px;font-size:17px;white-space:nowrap;padding-left:10px}
+.out{font-weight:650;font-size:20px}.why{color:#8b949e;font-size:15.5px}
+.good{color:#3fb950}.bad{color:#f85149}
+.rows{margin-top:34px;border-bottom:1px solid #21262d}
+.foot{display:flex;justify-content:space-between;color:#8b949e;font-size:16px;margin-top:22px}
+.key{display:inline-block;width:12px;height:12px;border-radius:2px;margin:0 7px 0 18px;vertical-align:-1px}
+</style>
+<h1>Four model releases, one of them good</h1>
+<p class="sub">Each is a Git commit. The pipeline sends it a quarter of live traffic, then decides on its own.</p>
+<div class="rows" id="rows"></div>
+<div class="foot"><span><i class="key" style="background:#30363d;margin-left:0"></i>starting pods<i class="key" style="background:#58a6ff"></i>taking traffic, being checked</span><span id="speed"></span></div>
+<script>
+const R=[
+ {n:'Healthy retrain',w:'should be promoted',podsUp:18,end:218,ok:1,out:'Promoted',why:'0 of 6,750 requests failed'},
+ {n:'Reversed features',w:'healthy pods, wrong answers',podsUp:19,end:80,out:'Rolled back',why:'score distribution moved'},
+ {n:'Missing feature',w:'requests return errors',podsUp:28,end:104,out:'Rolled back',why:'error rate too high'},
+ {n:'Slow config',w:'waits 400 ms to fill a batch',podsUp:31,end:104,out:'Rolled back',why:'too many slow requests'}];
+const SPEED=30,GAP=.7,HOLD=4.5,MAX=218,W=540;
+document.getElementById('speed').textContent=`Recorded run on Kubernetes in GitHub Actions, ${SPEED}x speed`;
+let at=.8;for(const r of R){r.t0=at;at+=r.end/SPEED+GAP}
+window.DURATION=at+HOLD;
+rows.innerHTML=R.map(r=>`<div class="row"><div><div class="name">${r.n}</div><div class="what">${r.w}</div></div><div class="track"><div class="bar"></div><div class="pre"></div><div class="sec"></div></div><div><div class="out"></div><div class="why"></div></div></div>`).join('');
+window.seek=t=>R.forEach((r,i)=>{
+ const el=rows.children[i],q=s=>el.querySelector(s),s=Math.max(0,Math.min(r.end,(t-r.t0)*SPEED)),done=t>=r.t0+r.end/SPEED,x=v=>v/MAX*(W-75);
+ el.classList.toggle('on',t>=r.t0);
+ q('.bar').style.width=x(s)+'px';q('.pre').style.width=x(Math.min(s,r.podsUp))+'px';
+ q('.bar').style.background=done?(r.ok?'#3fb950':'#f85149'):'#58a6ff';
+ q('.sec').style.left=x(s)+'px';q('.sec').textContent=s>0?Math.round(s)+' s':'';
+ q('.out').textContent=done?r.out:'';q('.out').className='out '+(r.ok?'good':'bad');q('.why').textContent=done?r.why:'';
+});
+seek(0);
+if(!navigator.webdriver){const s=performance.now();(function f(){seek((performance.now()-s)/1000%DURATION);requestAnimationFrame(f)})()}
+</script>
