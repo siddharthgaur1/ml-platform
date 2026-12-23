@@ -59,12 +59,20 @@ two.
 
 | | |
 |---|---|
-| Tests | 123 passing (25 monitoring + 23 features + 70 fraud + 5 cross-subsystem) |
+| Tests | 134 passing, 1 skipped, across all three subsystems |
 | Subsystem boundaries crossed by one test | 3 |
 | Duplicate code eliminated by the merge | **~0 lines — see Limitations** |
 | Fraud model stage, before | 24.5 req/s, median 391 ms, p95 696 ms |
 | Fraud model stage, after | **222.6 req/s, median 51 ms, p95 71 ms** (8.8-9.2x over four runs, scores bitwise identical) |
 | Fraud service bottleneck | `IsolationForest.score_samples` on one row: 10.9 ms of 13.0 ms model CPU |
+
+**Releasing a model safely.** A release is a Git commit. Argo CD deploys it, 25% of
+traffic goes to the new version, and it is promoted or rolled back on errors, latency
+and score distribution. Tested on a real cluster in CI: a healthy retrain was promoted
+with 0 of 6,750 requests failing, and three bad versions were rolled back within 80 to
+104 s of the commit. One of those flags 95% of transactions as fraud (offline measurement) while returning
+200s from healthy pods. See [docs/RELEASES.md](docs/RELEASES.md), including what the
+gate cannot catch.
 
 Every number above is reproducible from this repo, on a laptop, not extrapolated.
 The model-stage figures come from `loadtest/bench_model.py` (`make bench-model`),
@@ -120,6 +128,8 @@ tests_fraud/       fraud service
 docs/absorbed/     the original READMEs, RUNBOOK and SECURITY of the merged repos
 loadtest/          locustfile + bench_model.py behind the numbers above
 deploy/helm/       Helm chart: Deployment, HPA, ServiceMonitor, PDB
+deploy/terraform/  local cluster, Argo CD, Argo Rollouts, Prometheus
+deploy/gitops/     what is deployed; a commit here is a release
 deploy/kind/       local 3-node kind cluster config and values
 deploy/fraud/      the docker-compose stack the fraud subsystem actually runs on
 deploy/features/   feature-store container assets
@@ -169,8 +179,8 @@ in absorbed code, mostly from the feature store, which had no ruff config and
 was never linted. They are ignored rather than fixed so CI reports regressions
 instead of sitting permanently red — not because they were dropped.
 
-**The drift detector has no multiple-comparison correction.** Each feature is
-tested independently at α=0.05, so with 11 features a clean run flags at least
-one about 4 times in 10. The end-to-end test asserts a shifted distribution
-drifts *more* than an unshifted one rather than asserting zero false positives,
-because the latter would pass or fail on the random seed.
+**Drift correction covers features, not time.** Testing 11 features at once flagged
+27% of clean windows; a Holm correction brings that to about 2%, and a 30% rise in
+amounts is still caught about 99% of the time (`scripts/drift_false_alarms.py`, 1000
+trials). The 5% limit is per window, so a monitor running every hour will still raise
+an occasional false alarm.

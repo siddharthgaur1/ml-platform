@@ -1,0 +1,19 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: fraud
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/siddharthgaur1/ml-platform.git
+    targetRevision: master
+    path: deploy/helm/fraud-scorer
+    helm:
+      valueFiles: [../../gitops/values.yaml]
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: fraud
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
+    syncOptions: [CreateNamespace=true, ServerSideApply=true]

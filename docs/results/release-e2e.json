@@ -1,0 +1,74 @@
+{
+  "run": "https://github.com/siddharthgaur1/ml-platform/actions/runs/51132883346",
+  "runner": "ubuntu-latest, one kind worker node",
+  "releases": [
+    {
+      "release": "good",
+      "expected": "promoted",
+      "outcome": "promoted",
+      "seconds_from_commit": 218,
+      "share_of_requests_on_new_version": 0.317,
+      "client_view": {
+        "200": 6750
+      },
+      "failed_checks": [],
+      "message": ""
+    },
+    {
+      "release": "reordered",
+      "expected": "rolled back",
+      "outcome": "rolled back",
+      "seconds_from_commit": 80,
+      "share_of_requests_on_new_version": 0.146,
+      "client_view": {
+        "200": 2550
+      },
+      "failed_checks": [
+        {
+          "check": "score-distribution",
+          "evidence": "{\"decision\": \"rollback\", \"psi\": 8.5769, \"noise\": 0.0319, \"stable_n\": 3518, \"canary_n\": 306}"
+        }
+      ],
+      "message": "RolloutAborted: Rollout aborted update to revision 3: Metric \"score-distribution\" assessed Failed due to failed (1) > failureLimit (0)"
+    },
+    {
+      "release": "truncated",
+      "expected": "rolled back",
+      "outcome": "rolled back",
+      "seconds_from_commit": 104,
+      "share_of_requests_on_new_version": 0.033,
+      "client_view": {
+        "200": 1730,
+        "500": 14,
+        "slow": 92,
+        "503": 9,
+        "TimeoutError": 69
+      },
+      "failed_checks": [
+        {
+          "check": "error-rate",
+          "evidence": "[1]"
+        }
+      ],
+      "message": "RolloutAborted: Rollout aborted update to revision 5: Metric \"error-rate\" assessed Failed due to failed (2) > failureLimit (1)"
+    },
+    {
+      "release": "slow-config",
+      "expected": "rolled back",
+      "outcome": "rolled back",
+      "seconds_from_commit": 104,
+      "share_of_requests_on_new_version": 0.148,
+      "client_view": {
+        "200": 3299,
+        "slow": 280
+      },
+      "failed_checks": [
+        {
+          "check": "slow-requests",
+          "evidence": "[0.5657496504134147]"
+        }
+      ],
+      "message": "RolloutAborted: Rollout aborted update to revision 7: Metric \"slow-requests\" assessed Failed due to failed (2) > failureLimit (1)"
+    }
+  ]
+}

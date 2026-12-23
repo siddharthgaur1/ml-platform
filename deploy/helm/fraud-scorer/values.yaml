@@ -141,6 +141,26 @@ metrics:
     scrapeTimeout: 10s
     labels: {}
 
+  # SLO burn-rate alerts (files/slo-rules.yaml). Needs the same CRDs.
+  sloRules:
+    enabled: false
+
+# Progressive delivery through Argo Rollouts. Off by default because it needs the
+# Rollouts controller; on, the chart renders a Rollout instead of a Deployment.
+# See docs/RELEASES.md.
+canary:
+  enabled: false
+  prometheus: http://monitoring-kube-prometheus-prometheus.monitoring:9090
+  progressDeadlineSeconds: 300
+  finalPause: 30s
+  # Roll back when the canary exceeds either of these.
+  maxErrorRate: 0.01
+  maxSlowShare: 0.05  # share of requests slower than 250 ms
+  # Score-distribution gate, ml_platform/fraud/canary/gate.py.
+  maxPsi: 0.2
+  minSamples: 300
+  window: 3m
+
 # /health returns 503 when Redis or Postgres is unreachable, so readiness
 # actually reflects the pod's ability to do its job.
 #

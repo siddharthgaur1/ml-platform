@@ -11,6 +11,9 @@ metadata:
 spec:
   selector:
     matchLabels: {{- include "fraud-scorer.selectorLabels" . | nindent 6 }}
+  # Argo Rollouts stamps this label on every pod. Copying it onto the metrics is
+  # what lets the canary analysis tell the two versions apart.
+  podTargetLabels: [rollouts-pod-template-hash]
   endpoints:
     # /metrics is unauthenticated on purpose (aggregate counters only) and is why
     # this needs no scrape credentials. Keep it off any public listener.

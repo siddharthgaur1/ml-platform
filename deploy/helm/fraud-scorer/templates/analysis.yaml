@@ -1,0 +1,63 @@
+{{- if .Values.canary.enabled }}
+{{- $canary := `rollouts_pod_template_hash="{{args.canary-hash}}"` }}
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: {{ include "fraud-scorer.fullname" . }}-canary
+  labels: {{- include "fraud-scorer.labels" . | nindent 4 }}
+spec:
+  args:
+    - name: canary-hash
+    - name: stable-hash
+  metrics:
+    # Any metric failing aborts the rollout. NaN means "no requests yet" and
+    # passes the first two on purpose: score-distribution fails closed when the
+    # canary saw too little traffic, so silence can never promote a version.
+    - name: error-rate
+      initialDelay: 45s
+      interval: 15s
+      count: 5
+      failureLimit: 1
+      successCondition: isNaN(result[0]) || result[0] <= {{ .Values.canary.maxErrorRate }}
+      provider:
+        prometheus:
+          address: {{ .Values.canary.prometheus }}
+          query: |
+            (sum(rate(fraud_score_requests_total{source="http",outcome!="ok",{{ $canary }}}[1m])) or vector(0))
+            / (sum(rate(fraud_score_requests_total{source="http",{{ $canary }}}[1m])) or vector(0))
+    - name: slow-requests
+      initialDelay: 45s
+      interval: 15s
+      count: 5
+      failureLimit: 1
+      successCondition: isNaN(result[0]) || result[0] <= {{ .Values.canary.maxSlowShare }}
+      provider:
+        prometheus:
+          address: {{ .Values.canary.prometheus }}
+          query: |
+            1 - (sum(rate(fraud_score_latency_seconds_bucket{source="http",le="0.25",{{ $canary }}}[1m])) or vector(0))
+            / (sum(rate(fraud_score_latency_seconds_count{source="http",{{ $canary }}}[1m])) or vector(0))
+    - name: score-distribution
+      provider:
+        job:
+          spec:
+            backoffLimit: 0
+            template:
+              spec:
+                restartPolicy: Never
+                automountServiceAccountToken: false
+                securityContext: {{- toYaml .Values.podSecurityContext | nindent 18 }}
+                containers:
+                  - name: gate
+                    image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+                    imagePullPolicy: {{ .Values.image.pullPolicy }}
+                    securityContext: {{- toYaml .Values.securityContext | nindent 22 }}
+                    command: [python, -m, ml_platform.fraud.canary.gate]
+                    args:
+                      - --prometheus={{ .Values.canary.prometheus }}
+                      - --canary={{ `{{args.canary-hash}}` }}
+                      - --stable={{ `{{args.stable-hash}}` }}
+                      - --window={{ .Values.canary.window }}
+                      - --max-psi={{ .Values.canary.maxPsi }}
+                      - --min-samples={{ .Values.canary.minSamples }}
+{{- end }}

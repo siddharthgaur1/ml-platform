@@ -30,6 +30,16 @@ FRAUD_FLAGGED = Counter(
     ["source"],
 )
 
+SCORE_VALUE = Histogram(
+    "fraud_score_value",
+    "Distribution of the fraud score itself. The canary gate compares this between "
+    "versions: labels arrive weeks late, but a broken model moves its scores now.",
+    ["source"],
+    # Dense near zero because that is where legitimate traffic scores. Uniform
+    # 0.1-wide buckets put ~80% of rows in the first one and hide a shifted model.
+    buckets=(0.02, 0.04, 0.06, 0.08, 0.1, 0.15, 0.2, 0.3, 0.5, 0.7, 1.0),
+)
+
 DB_INSERT_FAILURES = Counter(
     "fraud_db_insert_failures_total",
     "Score rows that could not be persisted. Sustained non-zero means the "

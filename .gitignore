@@ -13,3 +13,7 @@ deploy/fraud/data/
 deploy/fraud/models/
 .pytest_cache/
 .coverage
+.terraform/
+*.tfstate*
+*.kubeconfig
+ml-platform-config

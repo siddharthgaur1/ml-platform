@@ -5,6 +5,7 @@ from ml_platform.monitoring.detectors.data_drift import (
     chi2_test,
     detect_data_drift,
     detect_feature_drift,
+    holm_reject,
     ks_test,
     psi,
     wasserstein,
@@ -82,3 +83,34 @@ def test_detect_data_drift_end_to_end():
     results = detect_data_drift(ref_df, cur_df)
     assert results["amount"]["is_drifted"] is True
     assert results["amount"]["severity"] == "CRITICAL"
+
+
+def test_holm_matches_a_worked_example():
+    # Thresholds are 0.05/4, /3, /2, /1. 0.03 fails at 0.025, which stops the
+    # procedure, so 0.04 is not rejected even though 0.04 < 0.05.
+    assert holm_reject([0.01, 0.04, 0.03, 0.005], 0.05) == [True, False, False, True]
+
+
+def test_correction_controls_false_alarms_across_many_features():
+    rng = np.random.default_rng(1)
+
+    def false_alarm_rate(correction):
+        hits = 0
+        for _ in range(200):
+            ref = pd.DataFrame(rng.normal(size=(300, 11)))
+            cur = pd.DataFrame(rng.normal(size=(300, 11)))
+            report = detect_data_drift(ref, cur, correction=correction)
+            hits += any(r["is_drifted"] for r in report.values())
+        return hits / 200
+
+    assert false_alarm_rate("none") > 0.25
+    assert false_alarm_rate("holm") < 0.10
+
+
+def test_correction_keeps_a_real_shift():
+    rng = np.random.default_rng(2)
+    ref = pd.DataFrame(rng.normal(size=(500, 11)))
+    cur = pd.DataFrame(rng.normal(size=(500, 11)))
+    cur[3] += 0.5
+    report = detect_data_drift(ref, cur)
+    assert [c for c, r in report.items() if r["is_drifted"]] == [3]

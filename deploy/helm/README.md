@@ -25,10 +25,7 @@ docker build -f deploy/fraud/Dockerfile --target runtime-with-model \
 kind load docker-image ml-platform/fraud-scorer:0.1.0 --name ml-platform
 
 # 3. Dependencies. Not subcharts on purpose -- see Chart.yaml.
-helm repo add bitnami https://charts.bitnami.com/bitnami
-helm install redis bitnami/redis --set auth.enabled=false --set architecture=standalone
-helm install postgres bitnami/postgresql \
-  --set auth.username=fraud --set auth.password=fraud --set auth.database=fraud
+kubectl apply -f deploy/gitops/deps
 
 # 4. metrics-server, or the HPA has no CPU signal and reports <unknown>.
 #    --kubelet-insecure-tls because kind's kubelet serving certs are self-signed.
@@ -46,18 +43,10 @@ helm install fraud deploy/helm/fraud-scorer -f deploy/kind/values-local.yaml
 kubectl rollout status deploy/fraud-fraud-scorer
 ```
 
-The `scored_transactions` table has to exist before rows can be written
-(`src/ml_platform/fraud/db/init.sql`; docker-compose applies it via the Postgres
-entrypoint, which the Bitnami chart does not):
-
-```bash
-kubectl exec -i postgres-postgresql-0 -- \
-  env PGPASSWORD=fraud psql -U fraud -d fraud < src/ml_platform/fraud/db/init.sql
-```
-
-Scoring still returns correct results without it — the write is best-effort — but
-`/stats` stays empty and `fraud_db_insert_failures_total` climbs, which is exactly
-the "blind while healthy" case that counter exists to make visible.
+Step 3 also creates the `scored_transactions` table. Scoring returns correct results
+without it, because the write is best-effort, but `/stats` stays empty and
+`fraud_db_insert_failures_total` climbs, which is exactly the "blind while healthy"
+case that counter exists to make visible.
 
 ### Verify
 
@@ -115,8 +104,8 @@ Two things change and both matter:
 - **`auth.existingSecret`.** Keys passed via `--set auth.apiKeys` are stored in
   the release manifest, readable by anyone with `get secret` in the namespace. Use
   a managed secret in a real cluster.
-- **Managed Redis and Postgres.** The Bitnami charts above are for local use;
-  neither is configured here for durability or failover.
+- **Managed Redis and Postgres.** The manifests in `deploy/gitops/deps` are for
+  local use: one replica each, nothing persisted.
 
 Cost note: the HPA maxes at 12 replicas × 500m CPU. On free credits, lower
 `autoscaling.maxReplicas` before pointing a load test at it.
@@ -179,5 +168,5 @@ likely to need changing:
 | `ServiceMonitor` fails to apply | Prometheus Operator CRDs absent — install `kube-prometheus-stack` first |
 | Pod `CrashLoopBackOff`, logs say `API_KEYS is unset` | set `auth.apiKeys`, `auth.existingSecret`, or `auth.allowUnauthenticated` |
 | `ErrImageNeverPull` on kind | `kind load docker-image` not run, or image tag mismatch |
-| `/health` 503, `db_connected: false` | Postgres DSN wrong, or `init.sql` not applied |
+| `/health` 503, `db_connected: false` | Postgres DSN wrong, or `deploy/gitops/deps` not applied |
 | Throughput stuck near 30 req/s | rate limit, or `fraud_model_batch_size` sitting at 1 |

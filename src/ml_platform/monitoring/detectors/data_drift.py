@@ -93,6 +93,22 @@ def psi(reference: np.ndarray, current: np.ndarray, bins: int = 10) -> dict:
     return {"statistic": value, "p_value": None, "drift_score": value}
 
 
+def holm_reject(p_values: list[float], alpha: float) -> list[bool]:
+    """Holm step-down: which hypotheses to reject with family-wise error <= alpha.
+
+    Holm rather than Benjamini-Hochberg because these features are strongly
+    dependent (avg5/avg10/avg30 are the same amounts in three windows) and Holm
+    holds under any dependence. It is also never less powerful than Bonferroni.
+    """
+    order = np.argsort(p_values)
+    reject = [False] * len(p_values)
+    for rank, i in enumerate(order):
+        if p_values[i] >= alpha / (len(p_values) - rank):
+            break
+        reject[i] = True
+    return reject
+
+
 def detect_feature_drift(
     reference: np.ndarray,
     current: np.ndarray,
@@ -135,8 +151,17 @@ def detect_data_drift(
     numerical_method: str = "ks",
     categorical_method: str = "chi2",
     drift_threshold: float = 0.05,
+    correction: str = "holm",
 ) -> dict:
-    """Per-feature drift report across a reference and current dataframe."""
+    """Per-feature drift report across a reference and current dataframe.
+
+    With a p-value method, `drift_threshold` is the chance of flagging *any*
+    feature on a clean window, not the chance per feature. `correction="none"`
+    restores the per-feature behaviour, where 11 features at 0.05 raise a false
+    alarm on a large share of clean windows (scripts/drift_false_alarms.py).
+    """
+    if correction not in ("holm", "none"):
+        raise ValueError(f"Unknown correction: {correction}")
     results = {}
     for column in reference_df.columns:
         if column not in current_df.columns or len(current_df[column]) == 0:
@@ -148,4 +173,9 @@ def detect_data_drift(
             categorical_method=categorical_method,
             drift_threshold=drift_threshold,
         )
+    if correction == "holm":
+        tested = [c for c, r in results.items() if r["p_value"] is not None]
+        rejected = holm_reject([results[c]["p_value"] for c in tested], drift_threshold)
+        for column, reject in zip(tested, rejected, strict=True):
+            results[column]["is_drifted"] = reject
     return results

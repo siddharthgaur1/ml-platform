@@ -1,6 +1,11 @@
 {{- include "fraud-scorer.validateAuth" . }}
+{{- if .Values.canary.enabled }}
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+{{- else }}
 apiVersion: apps/v1
 kind: Deployment
+{{- end }}
 metadata:
   name: {{ include "fraud-scorer.fullname" . }}
   labels: {{- include "fraud-scorer.labels" . | nindent 4 }}
@@ -10,6 +15,31 @@ spec:
   {{- end }}
   selector:
     matchLabels: {{- include "fraud-scorer.selectorLabels" . | nindent 6 }}
+  {{- if .Values.canary.enabled }}
+  # A canary that never becomes ready counts as failed. Without this it sits at
+  # step one forever and the release looks "in progress" rather than broken.
+  progressDeadlineSeconds: {{ .Values.canary.progressDeadlineSeconds }}
+  progressDeadlineAbort: true
+  strategy:
+    canary:
+      maxSurge: 1
+      maxUnavailable: 0
+      steps:
+        # No service mesh, so weight is a ratio of pods: 25% needs >= 4 replicas.
+        - setWeight: 25
+        - analysis:
+            templates:
+              - templateName: {{ include "fraud-scorer.fullname" . }}-canary
+            args:
+              - name: canary-hash
+                valueFrom:
+                  podTemplateHashValue: Latest
+              - name: stable-hash
+                valueFrom:
+                  podTemplateHashValue: Stable
+        - setWeight: 50
+        - pause: {duration: {{ .Values.canary.finalPause }}}
+  {{- else }}
   strategy:
     type: RollingUpdate
     rollingUpdate:
@@ -17,6 +47,7 @@ spec:
       # desired count keeps capacity flat through a rollout.
       maxSurge: 1
       maxUnavailable: 0
+  {{- end }}
   template:
     metadata:
       labels: {{- include "fraud-scorer.selectorLabels" . | nindent 8 }}
@@ -62,6 +93,10 @@ spec:
           ports:
             - name: http
               containerPort: {{ .Values.service.port }}
+              # Explicit because the Rollout CRD, unlike Deployment, has no default for
+              # it. Without it Argo CD cannot diff the Rollout and quietly stops
+              # enforcing Git for the whole application.
+              protocol: TCP
           envFrom:
             - configMapRef:
                 name: {{ include "fraud-scorer.fullname" . }}
@@ -78,6 +113,14 @@ spec:
             {{- end }}
           resources: {{- toYaml .Values.resources | nindent 12 }}
           securityContext: {{- toYaml .Values.securityContext | nindent 12 }}
+          # On shutdown the pod gets SIGTERM and is removed from the Service at the
+          # same moment, but nodes take a second or two to hear about the removal.
+          # uvicorn stops listening at once, so requests sent in that gap were
+          # refused: 30 of 6,957 during a healthy release. Keep serving meanwhile.
+          lifecycle:
+            preStop:
+              exec:
+                command: [sleep, "5"]
           startupProbe:
             httpGet:
               path: {{ .Values.probes.startup.path }}

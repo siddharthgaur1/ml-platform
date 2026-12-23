@@ -1,0 +1,30 @@
+# A Git server inside the cluster, so the end-to-end test can make real release
+# commits without pushing to GitHub. Used by the test only.
+apiVersion: v1
+kind: Namespace
+metadata: {name: gitea}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: gitea, namespace: gitea}
+spec:
+  selector: {app: gitea}
+  ports: [{port: 3000}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: gitea, namespace: gitea}
+spec:
+  selector: {matchLabels: {app: gitea}}
+  template:
+    metadata: {labels: {app: gitea}}
+    spec:
+      containers:
+        - name: gitea
+          image: gitea/gitea:1.22.6-rootless
+          env:
+            - {name: GITEA__security__INSTALL_LOCK, value: "true"}
+            - {name: GITEA__database__DB_TYPE, value: sqlite3}
+            - {name: GITEA__repository__ENABLE_PUSH_CREATE_USER, value: "true"}
+            - {name: GITEA__repository__DEFAULT_PUSH_CREATE_PRIVATE, value: "false"}
+          readinessProbe: {httpGet: {path: /api/healthz, port: 3000}}

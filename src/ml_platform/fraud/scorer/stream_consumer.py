@@ -50,6 +50,7 @@ def run_stream_consumer(scorer, insert_score, stop_event: threading.Event, on_me
                         result = scorer.score(tx)
                         metrics.SCORE_LATENCY.labels(source="stream").observe(time.perf_counter() - started)
                         metrics.SCORE_REQUESTS.labels(source="stream", outcome="ok").inc()
+                        metrics.SCORE_VALUE.labels(source="stream").observe(result["fraud_score"])
                         if result["is_fraud"]:
                             metrics.FRAUD_FLAGGED.labels(source="stream").inc()
                         insert_score({
