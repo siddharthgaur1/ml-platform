@@ -22,6 +22,8 @@ from ml_platform.monitoring.detectors.data_drift import detect_data_drift
 from ml_platform.monitoring.store.aggregator import aggregate
 from ml_platform.monitoring.store.sqlite_store import SQLiteStore
 
+SEVERITY_COLORS = {"INFO": "#5EEAD4", "WARNING": "#FBBF24", "CRITICAL": "#F08A7B"}
+
 
 def _get_db_path() -> str:
     parser = argparse.ArgumentParser()
@@ -32,15 +34,14 @@ def _get_db_path() -> str:
 
 
 def main():
-    st.set_page_config(page_title="ml-monitor", layout="wide")
-    st.title("ml-monitor dashboard")
+    st.set_page_config(page_title="ml-monitor", page_icon=":material/monitoring:", layout="wide")
+    st.title("Is the model still seeing the data it was trained on?")
 
     db_path, reference_path = _get_db_path()
     store = SQLiteStore(db_path=db_path)
 
     total = store.count()
-    badge = "🟢 OK" if total > 0 else "⚪ No data yet"
-    st.markdown(f"### Status: {badge}  &nbsp;|&nbsp; {total} predictions logged")
+    st.markdown(f"{total:,} predictions logged")
 
     rows = store.recent_predictions(limit=2000)
     if not rows:
@@ -59,22 +60,31 @@ def main():
         common = [c for c in reference_df.columns if c in current_df.columns]
         drift_results = detect_data_drift(reference_df[common], current_df[common])
 
-        st.subheader("Feature drift table")
         drift_df = pd.DataFrame([{"feature": f, **r} for f, r in drift_results.items()]).sort_values(
             "drift_score", ascending=False
         )
-        st.dataframe(drift_df[["feature", "method", "drift_score", "is_drifted", "severity"]])
+        drifted = drift_df[drift_df["is_drifted"]]
+        k1, k2, k3 = st.columns(3)
+        k1.metric("Features checked", len(drift_df), border=True)
+        k2.metric("Features drifted", len(drifted), border=True)
+        k3.metric("Largest drift", drift_df.iloc[0]["feature"], border=True)
 
-        st.subheader("Top-5 drifted features")
-        top5 = drift_df.head(5)
-        st.plotly_chart(px.bar(top5, x="feature", y="drift_score", color="severity"), use_container_width=True)
+        c1, c2 = st.columns(2)
+        with c1:
+            st.subheader("Most drifted features")
+            st.plotly_chart(px.bar(drift_df.head(5).iloc[::-1], x="drift_score", y="feature", color="severity",
+                                   color_discrete_map=SEVERITY_COLORS), use_container_width=True)
+        with c2:
+            st.subheader("All features")
+            st.dataframe(drift_df[["feature", "method", "drift_score", "is_drifted", "severity"]],
+                         use_container_width=True, hide_index=True)
 
-        st.subheader("Prediction distribution: reference vs current")
+        st.subheader("Predictions")
         fig = go.Figure()
         fig.add_trace(go.Histogram(x=pred_series, name="current", opacity=0.6))
         st.plotly_chart(fig, use_container_width=True)
 
-        st.subheader("Correlation heatmap: reference vs current")
+        st.subheader("Do features still move together?")
         corr_result = detect_correlation_drift(reference_df[common], current_df[common])
         c1, c2 = st.columns(2)
         with c1:
