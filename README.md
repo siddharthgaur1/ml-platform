@@ -64,6 +64,10 @@ two.
 
 ## Results
 
+![Drift dashboard: two of four features drifted, amount critically](docs/drift-dashboard.png)
+
+<sub>The monitoring dashboard on synthetic transactions with drift injected into two features.</sub>
+
 | | |
 |---|---|
 | Tests | 134 passing, 1 skipped, across all three subsystems |
